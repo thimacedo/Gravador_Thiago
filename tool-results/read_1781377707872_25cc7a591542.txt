@@ -1,0 +1,934 @@
+     1→     1→'use client'
+     2→     2→
+     3→     3→import { useState } from 'react'
+     4→     4→import {
+     5→     5→  QueryClient,
+     6→     6→  QueryClientProvider,
+     7→     7→  useQuery,
+     8→     8→  useMutation,
+     9→     9→  useQueryClient,
+    10→    10→} from '@tanstack/react-query'
+    11→    11→import { useForm } from 'react-hook-form'
+    12→    12→import { zodResolver } from '@hookform/resolvers/zod'
+    13→    13→import { z } from 'zod'
+    14→    14→import { format, formatDistanceToNow } from 'date-fns'
+    15→    15→import { ptBR } from 'date-fns/locale/pt-BR'
+    16→    16→import { motion, AnimatePresence } from 'framer-motion'
+    17→    17→import { toast, Toaster as SonnerToaster } from 'sonner'
+    18→    18→import {
+    19→    19→  Video,
+    20→    20→  Calendar,
+    21→    21→  Play,
+    22→    22→  CheckCircle2,
+    23→    23→  Clock,
+    24→    24→  AlertCircle,
+    25→    25→  Eye,
+    26→    26→  EyeOff,
+    27→    27→  Download,
+    28→    28→  Trash2,
+    29→    29→  XCircle,
+    30→    30→  Loader2,
+    31→    31→  Plus,
+    32→    32→  MonitorPlay,
+    33→    33→  Activity,
+    34→    34→  CircleDot,
+    35→    35→  Cpu,
+    36→    36→  ExternalLink,
+    37→    37→} from 'lucide-react'
+    38→    38→
+    39→    39→import {
+    40→    40→  Card,
+    41→    41→  CardContent,
+    42→    42→  CardDescription,
+    43→    43→  CardHeader,
+    44→    44→  CardTitle,
+    45→    45→} from '@/components/ui/card'
+    46→    46→import { Button } from '@/components/ui/button'
+    47→    47→import { Input } from '@/components/ui/input'
+    48→    48→import { Badge } from '@/components/ui/badge'
+    49→    49→import {
+    50→    50→  Form,
+    51→    51→  FormControl,
+    52→    52→  FormField,
+    53→    53→  FormItem,
+    54→    54→  FormLabel,
+    55→    55→  FormMessage,
+    56→    56→} from '@/components/ui/form'
+    57→    57→import { Separator } from '@/components/ui/separator'
+    58→    58→import { Skeleton } from '@/components/ui/skeleton'
+    59→    59→import { ScrollArea } from '@/components/ui/scroll-area'
+    60→    60→import {
+    61→    61→  Table,
+    62→    62→  TableBody,
+    63→    63→  TableCell,
+    64→    64→  TableHead,
+    65→    65→  TableHeader,
+    66→    66→  TableRow,
+    67→    67→} from '@/components/ui/table'
+    68→    68→import {
+    69→    69→  AlertDialog,
+    70→    70→  AlertDialogAction,
+    71→    71→  AlertDialogCancel,
+    72→    72→  AlertDialogContent,
+    73→    73→  AlertDialogDescription,
+    74→    74→  AlertDialogFooter,
+    75→    75→  AlertDialogHeader,
+    76→    76→  AlertDialogTitle,
+    77→    77→  AlertDialogTrigger,
+    78→    78→} from '@/components/ui/alert-dialog'
+    79→    79→
+    80→    80→// ============================================================
+    81→    81→// Types
+    82→    82→// ============================================================
+    83→    83→
+    84→    84→type JobStatus =
+    85→    85→  | 'scheduled'
+    86→    86→  | 'connecting'
+    87→    87→  | 'recording'
+    88→    88→  | 'processing'
+    89→    89→  | 'completed'
+    90→    90→  | 'failed'
+    91→    91→  | 'cancelled'
+    92→    92→
+    93→    93→interface Job {
+    94→    94→  id: string
+    95→    95→  title: string
+    96→    96→  meetLink: string
+    97→    97→  gmail: string
+    98→    98→  scheduledAt: string
+    99→    99→  status: JobStatus
+   100→   100→  recordingPath?: string
+   101→   101→  downloadUrl?: string
+   102→   102→  duration?: number
+   103→   103→  fileSize?: number
+   104→   104→  errorMessage?: string
+   105→   105→  startedAt?: string
+   106→   106→  completedAt?: string
+   107→   107→  createdAt: string
+   108→   108→  updatedAt: string
+   109→   109→}
+   110→   110→
+   111→   111→// ============================================================
+   112→   112→// Form Schema
+   113→   113→// ============================================================
+   114→   114→
+   115→   115→const createJobSchema = z.object({
+   116→   116→  title: z.string().min(1, 'Título é obrigatório'),
+   117→   117→  gmail: z.string().email('Email inválido'),
+   118→   118→  password: z.string().min(1, 'Senha é obrigatória'),
+   119→   119→  meetLink: z.string().min(1, 'Link do Meet é obrigatório'),
+   120→   120→  scheduledAt: z.string().min(1, 'Data e hora são obrigatórias'),
+   121→   121→})
+   122→   122→
+   123→   123→type CreateJobValues = z.infer<typeof createJobSchema>
+   124→   124→
+   125→   125→// ============================================================
+   126→   126→// Status Configuration
+   127→   127→// ============================================================
+   128→   128→
+   129→   129→interface StatusConfig {
+   130→   130→  label: string
+   131→   131→  className: string
+   132→   132→  icon: React.ElementType
+   133→   133→  pulse?: boolean
+   134→   134→}
+   135→   135→
+   136→   136→const statusConfig: Record<JobStatus, StatusConfig> = {
+   137→   137→  scheduled: {
+   138→   138→    label: 'Agendada',
+   139→   139→    className:
+   140→   140→      'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-50',
+   141→   141→    icon: Clock,
+   142→   142→  },
+   143→   143→  connecting: {
+   144→   144→    label: 'Conectando',
+   145→   145→    className: 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-50',
+   146→   146→    icon: Activity,
+   147→   147→  },
+   148→   148→  recording: {
+   149→   149→    label: 'Gravando',
+   150→   150→    className:
+   151→   151→      'bg-red-50 text-red-700 border-red-200 hover:bg-red-50',
+   152→   152→    icon: CircleDot,
+   153→   153→    pulse: true,
+   154→   154→  },
+   155→   155→  processing: {
+   156→   156→    label: 'Processando',
+   157→   157→    className:
+   158→   158→      'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-50',
+   159→   159→    icon: Loader2,
+   160→   160→  },
+   161→   161→  completed: {
+   162→   162→    label: 'Concluída',
+   163→   163→    className:
+   164→   164→      'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50',
+   165→   165→    icon: CheckCircle2,
+   166→   166→  },
+   167→   167→  failed: {
+   168→   168→    label: 'Falhou',
+   169→   169→    className:
+   170→   170→      'bg-red-50 text-red-700 border-red-200 hover:bg-red-50',
+   171→   171→    icon: AlertCircle,
+   172→   172→  },
+   173→   173→  cancelled: {
+   174→   174→    label: 'Cancelada',
+   175→   175→    className:
+   176→   176→      'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-50',
+   177→   177→    icon: XCircle,
+   178→   178→  },
+   179→   179→}
+   180→   180→
+   181→   181→// ============================================================
+   182→   182→// API Functions
+   183→   183→// ============================================================
+   184→   184→
+   185→   185→async function fetchJobs(): Promise<Job[]> {
+   186→   186→  const res = await fetch('/api/jobs')
+   187→   187→  if (!res.ok) {
+   188→   188→    throw new Error('Falha ao buscar gravações')
+   189→   189→  }
+   190→   190→  return res.json()
+   191→   191→}
+   192→   192→
+   193→   193→async function createJob(
+   194→   194→  data: CreateJobValues
+   195→   195→): Promise<Job> {
+   196→   196→  const res = await fetch('/api/jobs', {
+   197→   197→    method: 'POST',
+   198→   198→    headers: { 'Content-Type': 'application/json' },
+   199→   199→    body: JSON.stringify({
+   200→   200→      title: data.title,
+   201→   201→      gmail: data.gmail,
+   202→   202→      password: data.password,
+   203→   203→      meetLink: data.meetLink,
+   204→   204→      scheduledAt: new Date(data.scheduledAt).toISOString(),
+   205→   205→    }),
+   206→   206→  })
+   207→   207→  if (!res.ok) {
+   208→   208→    const error = await res.json().catch(() => ({ error: 'Erro desconhecido' }))
+   209→   209→    throw new Error(error.error || 'Falha ao criar gravação')
+   210→   210→  }
+   211→   211→  return res.json()
+   212→   212→}
+   213→   213→
+   214→   214→async function deleteJob(id: string): Promise<void> {
+   215→   215→  const res = await fetch(`/api/jobs/${id}`, { method: 'DELETE' })
+   216→   216→  if (!res.ok) {
+   217→   217→    const error = await res.json().catch(() => ({ error: 'Erro desconhecido' }))
+   218→   218→    throw new Error(error.error || 'Falha ao cancelar gravação')
+   219→   219→  }
+   220→   220→}
+   221→   221→
+   222→   222→// ============================================================
+   223→   223→// Helper Functions
+   224→   224→// ============================================================
+   225→   225→
+   226→   226→function formatDuration(seconds?: number): string {
+   227→   227→  if (!seconds) return '—'
+   228→   228→  const h = Math.floor(seconds / 3600)
+   229→   229→  const m = Math.floor((seconds % 3600) / 60)
+   230→   230→  const s = seconds % 60
+   231→   231→  if (h > 0) return `${h}h ${m}m ${s}s`
+   232→   232→  if (m > 0) return `${m}m ${s}s`
+   233→   233→  return `${s}s`
+   234→   234→}
+   235→   235→
+   236→   236→function formatFileSize(bytes?: number): string {
+   237→   237→  if (!bytes) return ''
+   238→   238→  if (bytes < 1024) return `${bytes} B`
+   239→   239→  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+   240→   240→  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+   241→   241→}
+   242→   242→
+   243→   243→function truncateLink(link: string, maxLen = 40): string {
+   244→   244→  if (link.length <= maxLen) return link
+   245→   245→  return link.substring(0, maxLen) + '...'
+   246→   246→}
+   247→   247→
+   248→   248→// ============================================================
+   249→   249→// Status Badge Component
+   250→   250→// ============================================================
+   251→   251→
+   252→   252→function StatusBadge({ status }: { status: JobStatus }) {
+   253→   253→  const config = statusConfig[status]
+   254→   254→  const Icon = config.icon
+   255→   255→
+   256→   256→  return (
+   257→   257→    <Badge
+   258→   258→      variant="outline"
+   259→   259→      className={`${config.className} gap-1 font-medium ${
+   260→   260→        config.pulse ? 'animate-pulse' : ''
+   261→   261→      } ${status === 'processing' ? '[&>svg]:animate-spin' : ''}`}
+   262→   262→    >
+   263→   263→      <Icon className="h-3 w-3" />
+   264→   264→      {config.label}
+   265→   265→    </Badge>
+   266→   266→  )
+   267→   267→}
+   268→   268→
+   269→   269→// ============================================================
+   270→   270→// Stats Cards Component
+   271→   271→// ============================================================
+   272→   272→
+   273→   273→function StatsCards({ jobs }: { jobs: Job[] }) {
+   274→   274→  const stats = [
+   275→   275→    {
+   276→   276→      label: 'Total de Gravações',
+   277→   277→      value: jobs.length,
+   278→   278→      icon: MonitorPlay,
+   279→   279→      color: 'text-teal-600',
+   280→   280→      bg: 'bg-teal-50',
+   281→   281→    },
+   282→   282→    {
+   283→   283→      label: 'Agendadas',
+   284→   284→      value: jobs.filter((j) => j.status === 'scheduled').length,
+   285→   285→      icon: Clock,
+   286→   286→      color: 'text-amber-600',
+   287→   287→      bg: 'bg-amber-50',
+   288→   288→    },
+   289→   289→    {
+   290→   290→      label: 'Em Andamento',
+   291→   291→      value: jobs.filter(
+   292→   292→        (j) => j.status === 'connecting' || j.status === 'recording'
+   293→   293→      ).length,
+   294→   294→      icon: Play,
+   295→   295→      color: 'text-red-600',
+   296→   296→      bg: 'bg-red-50',
+   297→   297→    },
+   298→   298→    {
+   299→   299→      label: 'Concluídas',
+   300→   300→      value: jobs.filter((j) => j.status === 'completed').length,
+   301→   301→      icon: CheckCircle2,
+   302→   302→      color: 'text-emerald-600',
+   303→   303→      bg: 'bg-emerald-50',
+   304→   304→    },
+   305→   305→  ]
+   306→   306→
+   307→   307→  return (
+   308→   308→    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+   309→   309→      {stats.map((stat, index) => {
+   310→   310→        const Icon = stat.icon
+   311→   311→        return (
+   312→   312→          <motion.div
+   313→   313→            key={stat.label}
+   314→   314→            initial={{ opacity: 0, y: 20 }}
+   315→   315→            animate={{ opacity: 1, y: 0 }}
+   316→   316→            transition={{ delay: index * 0.1, duration: 0.3 }}
+   317→   317→          >
+   318→   318→            <Card className="py-4">
+   319→   319→              <CardContent className="flex items-center gap-4 px-4">
+   320→   320→                <div
+   321→   321→                  className={`${stat.bg} ${stat.color} p-3 rounded-xl shrink-0`}
+   322→   322→                >
+   323→   323→                  <Icon className="h-5 w-5" />
+   324→   324→                </div>
+   325→   325→                <div className="min-w-0">
+   326→   326→                  <p className="text-sm text-muted-foreground truncate">
+   327→   327→                    {stat.label}
+   328→   328→                  </p>
+   329→   329→                  <p className="text-2xl font-bold tracking-tight">
+   330→   330→                    {stat.value}
+   331→   331→                  </p>
+   332→   332→                </div>
+   333→   333→              </CardContent>
+   334→   334→            </Card>
+   335→   335→          </motion.div>
+   336→   336→        )
+   337→   337→      })}
+   338→   338→    </div>
+   339→   339→  )
+   340→   340→}
+   341→   341→
+   342→   342→// ============================================================
+   343→   343→// Stats Skeleton Component
+   344→   344→// ============================================================
+   345→   345→
+   346→   346→function StatsSkeleton() {
+   347→   347→  return (
+   348→   348→    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+   349→   349→      {Array.from({ length: 4 }).map((_, i) => (
+   350→   350→        <Card key={i} className="py-4">
+   351→   351→          <CardContent className="flex items-center gap-4 px-4">
+   352→   352→            <Skeleton className="h-11 w-11 rounded-xl" />
+   353→   353→            <div className="space-y-2">
+   354→   354→              <Skeleton className="h-4 w-24" />
+   355→   355→              <Skeleton className="h-7 w-10" />
+   356→   356→            </div>
+   357→   357→          </CardContent>
+   358→   358→        </Card>
+   359→   359→      ))}
+   360→   360→    </div>
+   361→   361→  )
+   362→   362→}
+   363→   363→
+   364→   364→// ============================================================
+   365→   365→// New Recording Form Component
+   366→   366→// ============================================================
+   367→   367→
+   368→   368→function NewRecordingForm() {
+   369→   369→  const queryClient = useQueryClient()
+   370→   370→  const [showPassword, setShowPassword] = useState(false)
+   371→   371→
+   372→   372→  const form = useForm<CreateJobValues>({
+   373→   373→    resolver: zodResolver(createJobSchema),
+   374→   374→    defaultValues: {
+   375→   375→      title: '',
+   376→   376→      gmail: '',
+   377→   377→      password: '',
+   378→   378→      meetLink: '',
+   379→   379→      scheduledAt: '',
+   380→   380→    },
+   381→   381→  })
+   382→   382→
+   383→   383→  const createMutation = useMutation({
+   384→   384→    mutationFn: createJob,
+   385→   385→    onSuccess: () => {
+   386→   386→      queryClient.invalidateQueries({ queryKey: ['jobs'] })
+   387→   387→      toast.success('Gravação agendada com sucesso!')
+   388→   388→      form.reset()
+   389→   389→    },
+   390→   390→    onError: (error: Error) => {
+   391→   391→      toast.error(error.message || 'Erro ao agendar gravação')
+   392→   392→    },
+   393→   393→  })
+   394→   394→
+   395→   395→  function onSubmit(data: CreateJobValues) {
+   396→   396→    createMutation.mutate(data)
+   397→   397→  }
+   398→   398→
+   399→   399→  return (
+   400→   400→    <motion.div
+   401→   401→      initial={{ opacity: 0, y: 20 }}
+   402→   402→      animate={{ opacity: 1, y: 0 }}
+   403→   403→      transition={{ delay: 0.4, duration: 0.3 }}
+   404→   404→    >
+   405→   405→      <Card>
+   406→   406→        <CardHeader>
+   407→   407→          <CardTitle className="flex items-center gap-2">
+   408→   408→            <Plus className="h-5 w-5 text-teal-600" />
+   409→   409→            Nova Gravação
+   410→   410→          </CardTitle>
+   411→   411→          <CardDescription>
+   412→   412→            Agende uma nova gravação de reunião no Google Meet
+   413→   413→          </CardDescription>
+   414→   414→        </CardHeader>
+   415→   415→        <CardContent>
+   416→   416→          <Form {...form}>
+   417→   417→            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+   418→   418→              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+   419→   419→                {/* Title */}
+   420→   420→                <FormField
+   421→   421→                  control={form.control}
+   422→   422→                  name="title"
+   423→   423→                  render={({ field }) => (
+   424→   424→                    <FormItem>
+   425→   425→                      <FormLabel>Título da Reunião</FormLabel>
+   426→   426→                      <FormControl>
+   427→   427→                        <Input
+   428→   428→                          placeholder="Ex: Reunião de Planejamento"
+   429→   429→                          {...field}
+   430→   430→                        />
+   431→   431→                      </FormControl>
+   432→   432→                      <FormMessage />
+   433→   433→                    </FormItem>
+   434→   434→                  )}
+   435→   435→                />
+   436→   436→
+   437→   437→                {/* Gmail */}
+   438→   438→                <FormField
+   439→   439→                  control={form.control}
+   440→   440→                  name="gmail"
+   441→   441→                  render={({ field }) => (
+   442→   442→                    <FormItem>
+   443→   443→                      <FormLabel>Conta Gmail</FormLabel>
+   444→   444→                      <FormControl>
+   445→   445→                        <Input
+   446→   446→                          type="email"
+   447→   447→                          placeholder="seuemail@gmail.com"
+   448→   448→                          {...field}
+   449→   449→                        />
+   450→   450→                      </FormControl>
+   451→   451→                      <FormMessage />
+   452→   452→                    </FormItem>
+   453→   453→                  )}
+   454→   454→                />
+   455→   455→
+   456→   456→                {/* Password */}
+   457→   457→                <FormField
+   458→   458→                  control={form.control}
+   459→   459→                  name="password"
+   460→   460→                  render={({ field }) => (
+   461→   461→                    <FormItem>
+   462→   462→                      <FormLabel>Senha</FormLabel>
+   463→   463→                      <FormControl>
+   464→   464→                        <div className="relative">
+   465→   465→                          <Input
+   466→   466→                            type={showPassword ? 'text' : 'password'}
+   467→   467→                            placeholder="Sua senha"
+   468→   468→                            className="pr-10"
+   469→   469→                            {...field}
+   470→   470→                          />
+   471→   471→                          <Button
+   472→   472→                            type="button"
+   473→   473→                            variant="ghost"
+   474→   474→                            size="sm"
+   475→   475→                            className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+   476→   476→                            onClick={() => setShowPassword(!showPassword)}
+   477→   477→                            tabIndex={-1}
+   478→   478→                          >
+   479→   479→                            {showPassword ? (
+   480→   480→                              <EyeOff className="h-4 w-4 text-muted-foreground" />
+   481→   481→                            ) : (
+   482→   482→                              <Eye className="h-4 w-4 text-muted-foreground" />
+   483→   483→                            )}
+   484→   484→                          </Button>
+   485→   485→                        </div>
+   486→   486→                      </FormControl>
+   487→   487→                      <FormMessage />
+   488→   488→                    </FormItem>
+   489→   489→                  )}
+   490→   490→                />
+   491→   491→
+   492→   492→                {/* Meet Link */}
+   493→   493→                <FormField
+   494→   494→                  control={form.control}
+   495→   495→                  name="meetLink"
+   496→   496→                  render={({ field }) => (
+   497→   497→                    <FormItem>
+   498→   498→                      <FormLabel>Link do Google Meet</FormLabel>
+   499→   499→                      <FormControl>
+   500→   500→                        <Input
+   501→   501→                          placeholder="https://meet.google.com/xxx-xxxx-xxx"
+   502→   502→                          {...field}
+   503→   503→                        />
+   504→   504→                      </FormControl>
+   505→   505→                      <FormMessage />
+   506→   506→                    </FormItem>
+   507→   507→                  )}
+   508→   508→                />
+   509→   509→
+   510→   510→                {/* Scheduled At */}
+   511→   511→                <FormField
+   512→   512→                  control={form.control}
+   513→   513→                  name="scheduledAt"
+   514→   514→                  render={({ field }) => (
+   515→   515→                    <FormItem className="md:col-span-2">
+   516→   516→                      <FormLabel>Data e Hora</FormLabel>
+   517→   517→                      <FormControl>
+   518→   518→                        <Input type="datetime-local" {...field} />
+   519→   519→                      </FormControl>
+   520→   520→                      <FormMessage />
+   521→   521→                    </FormItem>
+   522→   522→                  )}
+   523→   523→                />
+   524→   524→              </div>
+   525→   525→
+   526→   526→              <Separator />
+   527→   527→
+   528→   528→              <div className="flex justify-end">
+   529→   529→                <Button
+   530→   530→                  type="submit"
+   531→   531→                  disabled={createMutation.isPending}
+   532→   532→                  className="bg-teal-600 hover:bg-teal-700 text-white min-w-[160px]"
+   533→   533→                >
+   534→   534→                  {createMutation.isPending ? (
+   535→   535→                    <>
+   536→   536→                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+   537→   537→                      Agendando...
+   538→   538→                    </>
+   539→   539→                  ) : (
+   540→   540→                    <>
+   541→   541→                      <Calendar className="h-4 w-4 mr-2" />
+   542→   542→                      Agendar Gravação
+   543→   543→                    </>
+   544→   544→                  )}
+   545→   545→                </Button>
+   546→   546→              </div>
+   547→   547→            </form>
+   548→   548→          </Form>
+   549→   549→        </CardContent>
+   550→   550→      </Card>
+   551→   551→    </motion.div>
+   552→   552→  )
+   553→   553→}
+   554→   554→
+   555→   555→// ============================================================
+   556→   556→// Recordings Table Component
+   557→   557→// ============================================================
+   558→   558→
+   559→   559→function RecordingsTable({
+   560→   560→  jobs,
+   561→   561→  isLoading,
+   562→   562→}: {
+   563→   563→  jobs: Job[]
+   564→   564→  isLoading: boolean
+   565→   565→}) {
+   566→   566→  const queryClient = useQueryClient()
+   567→   567→
+   568→   568→  const deleteMutation = useMutation({
+   569→   569→    mutationFn: deleteJob,
+   570→   570→    onSuccess: () => {
+   571→   571→      queryClient.invalidateQueries({ queryKey: ['jobs'] })
+   572→   572→      toast.success('Gravação cancelada/removida com sucesso')
+   573→   573→    },
+   574→   574→    onError: (error: Error) => {
+   575→   575→      toast.error(error.message || 'Erro ao cancelar gravação')
+   576→   576→    },
+   577→   577→  })
+   578→   578→
+   579→   579→  function handleDownload(downloadUrl: string) {
+   580→   580→    window.open(downloadUrl, '_blank')
+   581→   581→  }
+   582→   582→
+   583→   583→  if (isLoading) {
+   584→   584→    return (
+   585→   585→      <motion.div
+   586→   586→        initial={{ opacity: 0, y: 20 }}
+   587→   587→        animate={{ opacity: 1, y: 0 }}
+   588→   588→        transition={{ delay: 0.6, duration: 0.3 }}
+   589→   589→      >
+   590→   590→        <Card>
+   591→   591→          <CardHeader>
+   592→   592→            <CardTitle className="flex items-center gap-2">
+   593→   593→              <Video className="h-5 w-5 text-teal-600" />
+   594→   594→              Gravações
+   595→   595→            </CardTitle>
+   596→   596→          </CardHeader>
+   597→   597→          <CardContent>
+   598→   598→            <div className="space-y-4">
+   599→   599→              {Array.from({ length: 5 }).map((_, i) => (
+   600→   600→                <div key={i} className="flex items-center gap-4">
+   601→   601→                  <Skeleton className="h-4 w-40" />
+   602→   602→                  <Skeleton className="h-4 w-32" />
+   603→   603→                  <Skeleton className="h-4 w-24" />
+   604→   604→                  <Skeleton className="h-6 w-20" />
+   605→   605→                  <Skeleton className="h-4 w-16" />
+   606→   606→                  <Skeleton className="h-8 w-20" />
+   607→   607→                </div>
+   608→   608→              ))}
+   609→   609→            </div>
+   610→   610→          </CardContent>
+   611→   611→        </Card>
+   612→   612→      </motion.div>
+   613→   613→    )
+   614→   614→  }
+   615→   615→
+   616→   616→  return (
+   617→   617→    <motion.div
+   618→   618→      initial={{ opacity: 0, y: 20 }}
+   619→   619→      animate={{ opacity: 1, y: 0 }}
+   620→   620→      transition={{ delay: 0.6, duration: 0.3 }}
+   621→   621→    >
+   622→   622→      <Card>
+   623→   623→        <CardHeader>
+   624→   624→          <CardTitle className="flex items-center gap-2">
+   625→   625→            <Video className="h-5 w-5 text-teal-600" />
+   626→   626→            Gravações
+   627→   627→          </CardTitle>
+   628→   628→          <CardDescription>
+   629→   629→            {jobs.length} gravação{jobs.length !== 1 ? 'ões' : ''} encontrada
+   630→   630→            {jobs.length !== 1 ? 's' : ''}
+   631→   631→          </CardDescription>
+   632→   632→        </CardHeader>
+   633→   633→        <CardContent className="px-0">
+   634→   634→          {jobs.length === 0 ? (
+   635→   635→            <div className="flex flex-col items-center justify-center py-12 text-center">
+   636→   636→              <div className="bg-gray-100 p-4 rounded-full mb-4">
+   637→   637→                <Video className="h-8 w-8 text-gray-400" />
+   638→   638→              </div>
+   639→   639→              <p className="text-muted-foreground font-medium">
+   640→   640→                Nenhuma gravação encontrada
+   641→   641→              </p>
+   642→   642→              <p className="text-sm text-muted-foreground mt-1">
+   643→   643→                Agende uma nova gravação usando o formulário acima
+   644→   644→              </p>
+   645→   645→            </div>
+   646→   646→          ) : (
+   647→   647→            <ScrollArea className="max-h-[500px]">
+   648→   648→              <Table>
+   649→   649→                <TableHeader>
+   650→   650→                  <TableRow>
+   651→   651→                    <TableHead className="pl-6">Título</TableHead>
+   652→   652→                    <TableHead className="hidden sm:table-cell">
+   653→   653→                      Meet Link
+   654→   654→                    </TableHead>
+   655→   655→                    <TableHead className="hidden md:table-cell">
+   656→   656→                      Agendado para
+   657→   657→                    </TableHead>
+   658→   658→                    <TableHead>Status</TableHead>
+   659→   659→                    <TableHead className="hidden lg:table-cell">
+   660→   660→                      Duração
+   661→   661→                    </TableHead>
+   662→   662→                    <TableHead className="text-right pr-6">Ações</TableHead>
+   663→   663→                  </TableRow>
+   664→   664→                </TableHeader>
+   665→   665→                <TableBody>
+   666→   666→                  <AnimatePresence mode="popLayout">
+   667→   667→                    {jobs.map((job) => (
+   668→   668→                      <motion.tr
+   669→   669→                        key={job.id}
+   670→   670→                        initial={{ opacity: 0, x: -10 }}
+   671→   671→                        animate={{ opacity: 1, x: 0 }}
+   672→   672→                        exit={{ opacity: 0, x: 10 }}
+   673→   673→                        transition={{ duration: 0.2 }}
+   674→   674→                        className="hover:bg-muted/50 border-b transition-colors"
+   675→   675→                      >
+   676→   676→                        <TableCell className="pl-6">
+   677→   677→                          <div className="min-w-0">
+   678→   678→                            <p className="font-medium truncate max-w-[200px]">
+   679→   679→                              {job.title}
+   680→   680→                            </p>
+   681→   681→                            <p className="text-xs text-muted-foreground sm:hidden">
+   682→   682→                              {truncateLink(job.meetLink, 25)}
+   683→   683→                            </p>
+   684→   684→                            {job.errorMessage && (
+   685→   685→                              <p className="text-xs text-red-500 mt-0.5 truncate max-w-[200px]">
+   686→   686→                                {job.errorMessage}
+   687→   687→                              </p>
+   688→   688→                            )}
+   689→   689→                          </div>
+   690→   690→                        </TableCell>
+   691→   691→                        <TableCell className="hidden sm:table-cell">
+   692→   692→                          <a
+   693→   693→                            href={job.meetLink}
+   694→   694→                            target="_blank"
+   695→   695→                            rel="noopener noreferrer"
+   696→   696→                            className="text-teal-600 hover:text-teal-700 hover:underline inline-flex items-center gap-1 text-sm"
+   697→   697→                          >
+   698→   698→                            {truncateLink(job.meetLink)}
+   699→   699→                            <ExternalLink className="h-3 w-3 shrink-0" />
+   700→   700→                          </a>
+   701→   701→                        </TableCell>
+   702→   702→                        <TableCell className="hidden md:table-cell">
+   703→   703→                          <div className="text-sm">
+   704→   704→                            {format(
+   705→   705→                              new Date(job.scheduledAt),
+   706→   706→                              "dd/MM/yyyy HH:mm"
+   707→   707→                            )}
+   708→   708→                          </div>
+   709→   709→                          <div className="text-xs text-muted-foreground">
+   710→   710→                            {formatDistanceToNow(new Date(job.scheduledAt), {
+   711→   711→                              addSuffix: true,
+   712→   712→                              locale: ptBR,
+   713→   713→                            })}
+   714→   714→                          </div>
+   715→   715→                        </TableCell>
+   716→   716→                        <TableCell>
+   717→   717→                          <StatusBadge status={job.status} />
+   718→   718→                        </TableCell>
+   719→   719→                        <TableCell className="hidden lg:table-cell">
+   720→   720→                          <div className="text-sm">
+   721→   721→                            {formatDuration(job.duration)}
+   722→   722→                          </div>
+   723→   723→                          {job.fileSize ? (
+   724→   724→                            <div className="text-xs text-muted-foreground">
+   725→   725→                              {formatFileSize(job.fileSize)}
+   726→   726→                            </div>
+   727→   727→                          ) : null}
+   728→   728→                        </TableCell>
+   729→   729→                        <TableCell className="text-right pr-6">
+   730→   730→                          <div className="flex items-center justify-end gap-1">
+   731→   731→                            {job.status === 'completed' && job.downloadUrl && (
+   732→   732→                              <Button
+   733→   733→                                variant="ghost"
+   734→   734→                                size="sm"
+   735→   735→                                className="h-8 text-teal-600 hover:text-teal-700 hover:bg-teal-50"
+   736→   736→                                onClick={() =>
+   737→   737→                                  handleDownload(job.downloadUrl!)
+   738→   738→                                }
+   739→   739→                              >
+   740→   740→                                <Download className="h-4 w-4" />
+   741→   741→                              </Button>
+   742→   742→                            )}
+   743→   743→                            {job.status === 'scheduled' && (
+   744→   744→                              <AlertDialog>
+   745→   745→                                <AlertDialogTrigger asChild>
+   746→   746→                                  <Button
+   747→   747→                                    variant="ghost"
+   748→   748→                                    size="sm"
+   749→   749→                                    className="h-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+   750→   750→                                  >
+   751→   751→                                    <XCircle className="h-4 w-4" />
+   752→   752→                                  </Button>
+   753→   753→                                </AlertDialogTrigger>
+   754→   754→                                <AlertDialogContent>
+   755→   755→                                  <AlertDialogHeader>
+   756→   756→                                    <AlertDialogTitle>
+   757→   757→                                      Cancelar gravação
+   758→   758→                                    </AlertDialogTitle>
+   759→   759→                                    <AlertDialogDescription>
+   760→   760→                                      Tem certeza que deseja cancelar a
+   761→   761→                                      gravação &ldquo;{job.title}&rdquo;? Esta
+   762→   762→                                      ação não pode ser desfeita.
+   763→   763→                                    </AlertDialogDescription>
+   764→   764→                                  </AlertDialogHeader>
+   765→   765→                                  <AlertDialogFooter>
+   766→   766→                                    <AlertDialogCancel>
+   767→   767→                                      Não, manter
+   768→   768→                                    </AlertDialogCancel>
+   769→   769→                                    <AlertDialogAction
+   770→   770→                                      className="bg-amber-600 hover:bg-amber-700 text-white"
+   771→   771→                                      onClick={() =>
+   772→   772→                                        deleteMutation.mutate(job.id)
+   773→   773→                                      }
+   774→   774→                                    >
+   775→   775→                                      Sim, cancelar
+   776→   776→                                    </AlertDialogAction>
+   777→   777→                                  </AlertDialogFooter>
+   778→   778→                                </AlertDialogContent>
+   779→   779→                              </AlertDialog>
+   780→   780→                            )}
+   781→   781→                            {(job.status === 'failed' ||
+   782→   782→                              job.status === 'cancelled' ||
+   783→   783→                              job.status === 'completed') && (
+   784→   784→                              <AlertDialog>
+   785→   785→                                <AlertDialogTrigger asChild>
+   786→   786→                                  <Button
+   787→   787→                                    variant="ghost"
+   788→   788→                                    size="sm"
+   789→   789→                                    className="h-8 text-red-500 hover:text-red-600 hover:bg-red-50"
+   790→   790→                                  >
+   791→   791→                                    <Trash2 className="h-4 w-4" />
+   792→   792→                                  </Button>
+   793→   793→                                </AlertDialogTrigger>
+   794→   794→                                <AlertDialogContent>
+   795→   795→                                  <AlertDialogHeader>
+   796→   796→                                    <AlertDialogTitle>
+   797→   797→                                      Remover gravação
+   798→   798→                                    </AlertDialogTitle>
+   799→   799→                                    <AlertDialogDescription>
+   800→   800→                                      Tem certeza que deseja remover a
+   801→   801→                                      gravação &ldquo;{job.title}&rdquo;? Esta
+   802→   802→                                      ação não pode ser desfeita.
+   803→   803→                                    </AlertDialogDescription>
+   804→   804→                                  </AlertDialogHeader>
+   805→   805→                                  <AlertDialogFooter>
+   806→   806→                                    <AlertDialogCancel>
+   807→   807→                                      Cancelar
+   808→   808→                                    </AlertDialogCancel>
+   809→   809→                                    <AlertDialogAction
+   810→   810→                                      className="bg-red-600 hover:bg-red-700 text-white"
+   811→   811→                                      onClick={() =>
+   812→   812→                                        deleteMutation.mutate(job.id)
+   813→   813→                                      }
+   814→   814→                                    >
+   815→   815→                                      Remover
+   816→   816→                                    </AlertDialogAction>
+   817→   817→                                  </AlertDialogFooter>
+   818→   818→                                </AlertDialogContent>
+   819→   819→                              </AlertDialog>
+   820→   820→                            )}
+   821→   821→                          </div>
+   822→   822→                        </TableCell>
+   823→   823→                      </motion.tr>
+   824→   824→                    ))}
+   825→   825→                  </AnimatePresence>
+   826→   826→                </TableBody>
+   827→   827→              </Table>
+   828→   828→            </ScrollArea>
+   829→   829→          )}
+   830→   830→        </CardContent>
+   831→   831→      </Card>
+   832→   832→    </motion.div>
+   833→   833→  )
+   834→   834→}
+   835→   835→
+   836→   836→// ============================================================
+   837→   837→// Dashboard Component
+   838→   838→// ============================================================
+   839→   839→
+   840→   840→function Dashboard() {
+   841→   841→  const { data: jobs = [], isLoading } = useQuery({
+   842→   842→    queryKey: ['jobs'],
+   843→   843→    queryFn: fetchJobs,
+   844→   844→    refetchInterval: 10000,
+   845→   845→    staleTime: 5000,
+   846→   846→  })
+   847→   847→
+   848→   848→  return (
+   849→   849→    <div className="min-h-screen flex flex-col bg-gray-50/50">
+   850→   850→      {/* Header */}
+   851→   851→      <header className="bg-white border-b border-gray-200 sticky top-0 z-10 shadow-sm">
+   852→   852→        <div className="container mx-auto px-4 py-3 flex items-center gap-3">
+   853→   853→          <div className="bg-teal-600 p-2 rounded-lg shadow-sm">
+   854→   854→            <Video className="h-5 w-5 text-white" />
+   855→   855→          </div>
+   856→   856→          <div>
+   857→   857→            <h1 className="text-lg font-bold text-gray-900 tracking-tight">
+   858→   858→              MeetRecorder
+   859→   859→            </h1>
+   860→   860→            <p className="text-xs text-gray-500">
+   861→   861→              Agente Autônomo de Gravação
+   862→   862→            </p>
+   863→   863→          </div>
+   864→   864→          <div className="ml-auto">
+   865→   865→            <Badge
+   866→   866→              variant="outline"
+   867→   867→              className="hidden sm:flex items-center gap-1 text-xs border-teal-200 text-teal-700 bg-teal-50"
+   868→   868→            >
+   869→   869→              <Cpu className="h-3 w-3" />
+   870→   870→              {isLoading
+   871→   871→                ? 'Conectando...'
+   872→   872→                : jobs.length > 0
+   873→   873→                ? `${jobs.filter((j) => j.status === 'recording' || j.status === 'connecting').length} ativa${jobs.filter((j) => j.status === 'recording' || j.status === 'connecting').length !== 1 ? 's' : ''}`
+   874→   874→                : 'Online'}
+   875→   875→            </Badge>
+   876→   876→          </div>
+   877→   877→        </div>
+   878→   878→      </header>
+   879→   879→
+   880→   880→      {/* Main Content */}
+   881→   881→      <main className="flex-1 container mx-auto px-4 py-6 space-y-6">
+   882→   882→        {/* Stats Cards */}
+   883→   883→        {isLoading ? <StatsSkeleton /> : <StatsCards jobs={jobs} />}
+   884→   884→
+   885→   885→        {/* New Recording Form */}
+   886→   886→        <NewRecordingForm />
+   887→   887→
+   888→   888→        {/* Recordings Table */}
+   889→   889→        <RecordingsTable jobs={jobs} isLoading={isLoading} />
+   890→   890→      </main>
+   891→   891→
+   892→   892→      {/* Footer */}
+   893→   893→      <footer className="mt-auto bg-white border-t border-gray-200 py-4">
+   894→   894→        <div className="container mx-auto px-4 text-center text-sm text-gray-500">
+   895→   895→          MeetRecorder © 2025 — Agente Autônomo de Gravação de Reuniões
+   896→   896→        </div>
+   897→   897→      </footer>
+   898→   898→    </div>
+   899→   899→  )
+   900→   900→}
+   901→   901→
+   902→   902→// ============================================================
+   903→   903→// Page Component (with Providers)
+   904→   904→// ============================================================
+   905→   905→
+   906→   906→export default function Home() {
+   907→   907→  const [queryClient] = useState(
+   908→   908→    () =>
+   909→   909→      new QueryClient({
+   910→   910→        defaultOptions: {
+   911→   911→          queries: {
+   912→   912→            staleTime: 5000,
+   913→   913→            retry: 1,
+   914→   914→            refetchOnWindowFocus: true,
+   915→   915→          },
+   916→   916→        },
+   917→   917→      })
+   918→   918→  )
+   919→   919→
+   920→   920→  return (
+   921→   921→    <QueryClientProvider client={queryClient}>
+   922→   922→      <Dashboard />
+   923→   923→      <SonnerToaster
+   924→   924→        position="top-right"
+   925→   925→        richColors
+   926→   926→        closeButton
+   927→   927→        toastOptions={{
+   928→   928→          duration: 4000,
+   929→   929→        }}
+   930→   930→      />
+   931→   931→    </QueryClientProvider>
+   932→   932→  )
+   933→   933→}
+   934→   934→
